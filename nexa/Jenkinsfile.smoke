@@ -1,0 +1,114 @@
+// Jenkinsfile.smoke
+// Smoke Test Pipeline
+// Trigger : GitHub Webhook — fires on every push to main branch
+// Duration: ~2-3 minutes
+
+pipeline {
+    agent any
+
+    tools {
+        jdk   'JDK-17'     // Must match Manage Jenkins > Tools > JDK name
+        maven 'Maven-3.9.15'  // Must match Manage Jenkins > Tools > Maven name
+    }
+
+    triggers {
+        // Webhook trigger — Jenkins receives push event from GitHub instantly
+        // Configured automatically when 'Manage hooks' is enabled in Step 6
+        githubPush()
+    }
+
+    options {
+        timestamps()
+        timeout(time: 45, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        disableConcurrentBuilds()  // Prevent overlapping smoke runs
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout([
+                    $class: 'GitSCM',
+                    branches: [[name: env.GIT_BRANCH ?: '*/main']],
+                    userRemoteConfigs: [[
+                        url          : 'https://github.com/mandreak2007/nexa.git',
+                        credentialsId: 'nexa_mandreak'
+                    ]]
+                ])
+                echo "Branch: ${env.GIT_BRANCH} | Commit: ${env.GIT_COMMIT?.take(8)}"
+            }
+        }
+        stage('Install Chrome') {
+                    steps {
+                        sh '''
+                            if ! command -v google-chrome-stable > /dev/null 2>&1 && ! command -v google-chrome > /dev/null 2>&1; then
+                                echo "Chrome not found. Installing..."
+                                if command -v curl > /dev/null 2>&1; then
+                                    curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb
+                                elif command -v wget > /dev/null 2>&1; then
+                                    wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -O /tmp/chrome.deb
+                                else
+                                    echo "Neither curl nor wget found. Cannot install Chrome." && exit 1
+                                fi
+                                apt-get install -y /tmp/chrome.deb || (apt-get install -yf && apt-get install -y /tmp/chrome.deb)
+                            fi
+                            google-chrome --version 2>/dev/null || google-chrome-stable --version
+                        '''
+                    }
+                }
+
+        stage('Build') {
+                    steps {
+                        sh 'mvn clean compile'
+                    }
+                }
+
+                stage('Smoke Tests') {
+                    steps {
+                        withCredentials([usernamePassword(
+                            credentialsId   : 'nexa-uat-credentials',
+                            usernameVariable: 'APP_USER',
+                            passwordVariable: 'APP_PASS'
+                        )]) {
+                            sh '''
+                                mvn test \
+                                  -Dcucumber.filter.tags='@regression' \
+                                  -Dvalid.username="$APP_USER" \
+                                  -Dvalid.password="$APP_PASS" \
+                                  -Dheadless=true \
+                                  -Dsurefire.failIfNoSpecifiedTests=false
+                            '''
+                        }
+                    }
+                    post {
+                        always {
+                            junit allowEmptyResults: true,
+                                  testResults: '**/target/surefire-reports/*.xml'
+                        }
+                    }
+                }
+
+                stage('Publish Smoke Report') {
+                    steps {
+                        publishHTML([
+                            allowMissing         : true,
+                            alwaysLinkToLastBuild: true,
+                            keepAll              : true,
+                            reportDir            : 'test-output',
+                            reportFiles          : 'ExtentReport.html',
+                            reportName           : 'Smoke Test Report',
+                            reportTitles         : 'Nexa Smoke Results'
+                        ])
+                    }
+                }
+            }
+
+            post {
+                always {
+                    cleanWs()
+                }
+            }
+        }
+
+

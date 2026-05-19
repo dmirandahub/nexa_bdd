@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "http://testng.org/testng-1.0.dtd">
+<suite name="Nexa - E2E Suite" verbose="1">
+    <test name="E2E Tests">
+        <classes>
+            <class name="com.nexa.runners.E2ETestRunner"/>
+        </classes>
+    </test>
+</suite>

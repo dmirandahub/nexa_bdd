@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "http://testng.org/testng-1.0.dtd">
+<suite name="Nexa - Calendar Management Suite" verbose="1">
+    <test name="Calendar Management Tests">
+        <classes>
+            <class name="com.nexa.runners.CalendarManagementTestRunner"/>
+        </classes>
+    </test>
+</suite>
